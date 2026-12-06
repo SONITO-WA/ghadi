@@ -8,7 +8,7 @@ import { balance, post, PLATFORM } from "./ledger";
 import { notify } from "./notify";
 
 export type BookingStatus = "PENDING" | "ACCEPTED" | "REFUSED" | "PICKED_UP" | "IN_TRANSIT" | "DELIVERED" | "CANCELLED";
-export type PaymentMethod = "CASH" | "CARD" | "WALLET";
+export type PaymentMethod = "CASH" | "TRANSFER" | "WALLET";
 export type PaymentStatus = "UNPAID" | "AWAITING" | "HELD" | "PAID" | "REFUNDED";
 
 export type Booking = {
@@ -28,6 +28,8 @@ export type Booking = {
   payment_status: PaymentStatus;
   status: BookingStatus;
   delivery_code: string;
+  pickup_address: string | null;
+  dropoff_address: string | null;
   code_attempts: number;
   created_at: string;
   updated_at: string;
@@ -82,6 +84,8 @@ export type BookInput = {
   recipientName: string;
   recipientPhone: string;
   paymentMethod: PaymentMethod;
+  pickupAddress?: string | null;
+  dropoffAddress?: string | null;
 };
 
 /** US #11 — réservation. TS05 : créée « en attente », colis enregistré, capacité réservée. */
@@ -102,13 +106,13 @@ export function createBooking(db: DB, clientId: string, input: BookInput) {
     const id = newId();
     const ref = reference();
     const at = nowIso();
-    const paymentStatus: PaymentStatus = input.paymentMethod === "CASH" ? "UNPAID" : input.paymentMethod === "CARD" ? "AWAITING" : "HELD";
+    const paymentStatus: PaymentStatus = input.paymentMethod === "CASH" ? "UNPAID" : input.paymentMethod === "TRANSFER" ? "AWAITING" : "HELD";
 
     run(
       db,
       `INSERT INTO bookings (id, reference, trip_id, client_id, weight_kg, parcel_type, description, photo, recipient_name, recipient_phone,
-        price, commission, payment_method, payment_status, status, delivery_code, created_at, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'PENDING', ?,?,?)`,
+        price, commission, payment_method, payment_status, status, delivery_code, pickup_address, dropoff_address, created_at, updated_at)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'PENDING', ?,?,?,?,?)`,
       id,
       ref,
       trip.id,
@@ -124,6 +128,8 @@ export function createBooking(db: DB, clientId: string, input: BookInput) {
       input.paymentMethod,
       paymentStatus,
       otp6(),
+      input.pickupAddress?.trim() || null,
+      input.dropoffAddress?.trim() || null,
       at,
       at,
     );
@@ -137,6 +143,10 @@ export function createBooking(db: DB, clientId: string, input: BookInput) {
         { userId: clientId, account: "HELD", amount: price, kind: "ESCROW_HOLD", refType: "booking", refId: id, memo: ref },
       ]);
     }
+    if (input.paymentMethod === "TRANSFER") {
+      // Virement : le client paie vers le RIB de GhaDi avec la référence de réservation, l'admin valide.
+      run(db, "INSERT INTO payments (id, user_id, purpose, ref_id, amount, reference, status, created_at) VALUES (?,?, 'BOOKING', ?,?,?, 'AWAITING', ?)", newId(), clientId, id, price, ref, at);
+    }
     event(db, id, "PENDING");
     notify(
       db,
@@ -149,12 +159,12 @@ export function createBooking(db: DB, clientId: string, input: BookInput) {
   });
 }
 
-/** Paiement carte confirmé par le prestataire : les fonds entrent directement en séquestre. */
-export function markCardPaid(db: DB, bookingId: string) {
+/** Virement validé par l'admin : les fonds entrent directement en séquestre. */
+export function markTransferPaid(db: DB, bookingId: string) {
   tx(db, () => {
     const b = getBooking(db, bookingId);
     if (!b || b.payment_status !== "AWAITING") return;
-    post(db, [{ userId: b.client_id, account: "HELD", amount: b.price, kind: "CARD_IN", refType: "booking", refId: b.id, memo: b.reference }]);
+    post(db, [{ userId: b.client_id, account: "HELD", amount: b.price, kind: "TRANSFER_IN", refType: "booking", refId: b.id, memo: b.reference }]);
     run(db, "UPDATE bookings SET payment_status = 'HELD' WHERE id = ?", b.id);
     event(db, b.id, "PAYMENT_HELD");
   });
@@ -197,7 +207,7 @@ export function respond(db: DB, carrierId: string, bookingId: string, accept: bo
       run(db, "UPDATE bookings SET status = 'REFUSED' WHERE id = ?", b.id);
       releaseCapacity(db, b);
       refundIfHeld(db, b);
-      if (b.payment_status === "AWAITING") run(db, "UPDATE payments SET status = 'FAILED' WHERE ref_id = ? AND status = 'PENDING'", b.id);
+      if (b.payment_status === "AWAITING") run(db, "UPDATE payments SET status = 'CANCELLED' WHERE ref_id = ? AND status IN ('AWAITING','SUBMITTED')", b.id);
       event(db, b.id, "REFUSED");
       notify(db, b.client_id, "bookingRefused", { ref: b.reference }, `/espace/envois/${b.id}`);
     }
@@ -247,7 +257,7 @@ export function confirmDelivery(db: DB, carrierId: string, bookingId: string, co
         { userId: carrierId, account: "AVAILABLE", amount: payout, kind: "PAYOUT", refType: "booking", refId: b.id, memo: b.reference },
         { userId: PLATFORM, account: "AVAILABLE", amount: b.commission, kind: "COMMISSION", refType: "booking", refId: b.id },
       ]);
-      notify(db, carrierId, "payout", { amount: formatMAD(payout), ref: b.reference }, "/espace/portefeuille");
+      schedulePayout(db, carrierId, b.id, b.reference, payout);
     }
     run(db, "UPDATE bookings SET payment_status = 'PAID' WHERE id = ?", b.id);
     event(db, b.id, "DELIVERED");
@@ -260,6 +270,23 @@ export function confirmDelivery(db: DB, carrierId: string, bookingId: string, co
   if (!result) throw new AppError("INVALID_CODE");
 }
 
+/**
+ * Versement automatique de la part du transporteur (prix − marge GhaDi) dès la livraison confirmée :
+ * un ordre de virement vers son RIB est créé dans « Virements à faire » (admin), et le montant quitte son solde.
+ * Sans RIB enregistré, l'argent reste disponible dans son portefeuille et il est invité à ajouter son RIB.
+ */
+function schedulePayout(db: DB, carrierId: string, bookingId: string, reference: string, payout: number) {
+  const rib = one<{ rib: string | null }>(db, "SELECT rib FROM carrier_profiles WHERE user_id = ?", carrierId)?.rib;
+  if (!rib) {
+    notify(db, carrierId, "payoutNoRib", { amount: formatMAD(payout), ref: reference }, "/espace/profil");
+    return;
+  }
+  const id = newId();
+  run(db, "INSERT INTO withdrawals (id, user_id, amount, rib, booking_id, status, created_at) VALUES (?,?,?,?,?, 'PENDING', ?)", id, carrierId, payout, rib, bookingId, nowIso());
+  post(db, [{ userId: carrierId, account: "AVAILABLE", amount: -payout, kind: "WITHDRAWAL", refType: "withdrawal", refId: id, memo: reference }]);
+  notify(db, carrierId, "payoutScheduled", { amount: formatMAD(payout), ref: reference }, "/espace/portefeuille");
+}
+
 /** US #7 / US14 — annulation avant prise en charge. TS09 : annulée + capacité actualisée (+ remboursement). */
 export function cancelBooking(db: DB, clientId: string, bookingId: string) {
   tx(db, () => {
@@ -269,7 +296,7 @@ export function cancelBooking(db: DB, clientId: string, bookingId: string) {
     run(db, "UPDATE bookings SET status = 'CANCELLED' WHERE id = ?", b.id);
     releaseCapacity(db, b);
     refundIfHeld(db, b);
-    if (b.payment_status === "AWAITING") run(db, "UPDATE payments SET status = 'FAILED' WHERE ref_id = ? AND status = 'PENDING'", b.id);
+    if (b.payment_status === "AWAITING") run(db, "UPDATE payments SET status = 'CANCELLED' WHERE ref_id = ? AND status IN ('AWAITING','SUBMITTED')", b.id);
     event(db, b.id, "CANCELLED");
     notify(db, b.carrier_id, "bookingCancelled", { ref: b.reference }, "/espace/demandes");
   });

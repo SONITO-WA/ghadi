@@ -1,4 +1,7 @@
-import { Check, CreditCard, Wallet } from "lucide-react";
+import { Check, Landmark, Wallet } from "lucide-react";
+import { all } from "@/lib/db";
+import { TransferPanel } from "@/components/TransferPanel";
+import type { Payment } from "@/lib/services/wallet";
 import { requireUser } from "@/lib/session";
 import { getT, fmt } from "@/lib/i18n";
 import { formatDate } from "@/lib/i18n/fmt";
@@ -20,6 +23,7 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
   const plans = listPlans(db);
   const history = subscriptionHistory(db, u.id);
   const wallet = balance(db, u.id);
+  const pendingTransfer = all<Payment>(db, "SELECT * FROM payments WHERE user_id = ? AND purpose = 'SUBSCRIPTION' AND status IN ('AWAITING','SUBMITTED','REJECTED') ORDER BY created_at DESC LIMIT 1", u.id)[0];
 
   return (
     <div className="grid gap-8">
@@ -34,6 +38,8 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
         </p>
         {!active && <p className="mt-1">{t.carrier.needSub}</p>}
       </div>
+
+      {pendingTransfer && <TransferPanel payment={pendingTransfer} />}
 
       <ul className="grid gap-4 md:grid-cols-2">
         {plans.map((p) => (
@@ -50,8 +56,8 @@ export default async function SubscriptionPage({ searchParams }: { searchParams:
             <div className="mt-auto grid gap-2">
               <form action={subscribeAction}>
                 <input type="hidden" name="plan" value={p.code} />
-                <input type="hidden" name="method" value="CARD" />
-                <SubmitButton className="btn btn-primary btn-sm w-full"><CreditCard className="size-4" aria-hidden />{t.carrier.planPayCard}</SubmitButton>
+                <input type="hidden" name="method" value="TRANSFER" />
+                <SubmitButton className="btn btn-primary btn-sm w-full"><Landmark className="size-4" aria-hidden />{t.carrier.planPayTransfer}</SubmitButton>
               </form>
               <form action={subscribeAction}>
                 <input type="hidden" name="plan" value={p.code} />

@@ -27,7 +27,8 @@ export type ErrorCode =
   | "NOT_DELIVERED"
   | "ALREADY_RATED"
   | "MIN_WITHDRAWAL"
-  | "TRIP_HAS_BOOKINGS";
+  | "TRIP_HAS_BOOKINGS"
+  | "INVALID_RIB";
 
 export class AppError extends Error {
   constructor(public code: ErrorCode, message?: string) {

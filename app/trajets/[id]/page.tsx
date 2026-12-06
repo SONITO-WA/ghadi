@@ -16,9 +16,9 @@ import { MapLazy } from "@/components/MapLazy";
 
 export const metadata = { title: "Réserver un trajet" };
 
-export default async function TripPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ kg?: string }> }) {
+export default async function TripPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ kg?: string; pickup?: string; dropoff?: string }> }) {
   const { id } = await params;
-  const { kg } = await searchParams;
+  const { kg, pickup, dropoff } = await searchParams;
   const { t, locale } = await getT();
   const db = getDb();
   const trip = getTrip(db, id);
@@ -150,6 +150,8 @@ export default async function TripPage({ params, searchParams }: { params: Promi
               trip={{ id: trip.id, remainingKg: trip.remaining_kg, pricePerKg: trip.price_per_kg, minPrice: trip.min_price, types }}
               initialKg={Number(kg) > 0 ? Math.min(Number(kg), trip.remaining_kg) : 10}
               walletBalance={balance(db, user.id)}
+              pickup={pickup?.slice(0, 200)}
+              dropoff={dropoff?.slice(0, 200)}
             />
           )}
         </aside>

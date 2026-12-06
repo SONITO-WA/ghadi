@@ -55,9 +55,11 @@ export function pendingFinance(db: DB) {
       db,
       "SELECT t.id, t.reference, t.amount, t.channel, t.created_at, u.name, u.email FROM topups t JOIN users u ON u.id = t.user_id WHERE t.status = 'PENDING' ORDER BY t.created_at",
     ),
-    withdrawals: all<{ id: string; amount: number; rib: string; created_at: string; name: string; email: string }>(
+    withdrawals: all<{ id: string; amount: number; rib: string; created_at: string; name: string; email: string; booking_ref: string | null }>(
       db,
-      "SELECT w.id, w.amount, w.rib, w.created_at, u.name, u.email FROM withdrawals w JOIN users u ON u.id = w.user_id WHERE w.status = 'PENDING' ORDER BY w.created_at",
+      `SELECT w.id, w.amount, w.rib, w.created_at, u.name, u.email, b.reference AS booking_ref
+       FROM withdrawals w JOIN users u ON u.id = w.user_id LEFT JOIN bookings b ON b.id = w.booking_id
+       WHERE w.status = 'PENDING' ORDER BY w.created_at`,
     ),
     subscriptions: all<{ id: string; plan_name: string; status: string; ends_at: string; name: string; price: number }>(
       db,

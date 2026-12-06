@@ -4,16 +4,16 @@ import { AppError } from "@/lib/errors";
 import { formatMAD, MIN_WITHDRAWAL } from "@/lib/money";
 import { balance, post } from "./ledger";
 import { notify } from "./notify";
-import { markCardPaid } from "./bookings";
+import { markTransferPaid } from "./bookings";
 import { activateSubscription } from "./subscriptions";
 
-export type TopUpChannel = "CARD" | "BANK_TRANSFER" | "CASH_AGENCY" | "MOBILE_MONEY";
+export type TopUpChannel = "BANK_TRANSFER" | "MOBILE_BANKING" | "CASH_AGENCY" | "MOBILE_MONEY";
 
 export function walletSummary(db: DB, userId: string) {
   return { available: balance(db, userId, "AVAILABLE"), held: balance(db, userId, "HELD") };
 }
 
-/** Recharge (synthèse §4.1) : référence unique CV-XXXXX ; carte = crédit après paiement, sinon validation admin. */
+/** Recharge (synthèse §4.1) : référence unique CV-XXXXX, crédit après vérification du reçu par l'admin. */
 export function requestTopUp(db: DB, userId: string, amount: number, channel: TopUpChannel, receipt?: string | null) {
   if (!Number.isInteger(amount) || amount < 1000 || amount > 5_000_000) throw new AppError("INVALID_INPUT");
   const id = newId();
@@ -77,34 +77,63 @@ export const userWithdrawals = (db: DB, userId: string) =>
   all<{ id: string; amount: number; status: string; created_at: string }>(db, "SELECT * FROM withdrawals WHERE user_id = ? ORDER BY created_at DESC LIMIT 20", userId);
 
 /* ------------------------------------------------------------------ */
-/* Paiements carte : une ligne `payments` par tentative, quel que soit le prestataire. */
+/* Paiements par virement (RIB, application bancaire, mobile money, agence) :
+   le client vire vers le RIB de GhaDi avec la référence, envoie sa preuve, l'admin valide. */
 
-export type Purpose = "BOOKING" | "SUBSCRIPTION" | "TOPUP";
-export type Payment = { id: string; user_id: string; purpose: Purpose; ref_id: string; amount: number; provider: string; provider_id: string | null; status: string };
-
-export function createPayment(db: DB, userId: string, purpose: Purpose, refId: string, amount: number, provider: string) {
-  const id = newId();
-  run(db, "INSERT INTO payments (id, user_id, purpose, ref_id, amount, provider, status, created_at) VALUES (?,?,?,?,?,?, 'PENDING', ?)", id, userId, purpose, refId, amount, provider, nowIso());
-  return id;
-}
+export type Purpose = "BOOKING" | "SUBSCRIPTION";
+export type Payment = {
+  id: string;
+  user_id: string;
+  purpose: Purpose;
+  ref_id: string;
+  amount: number;
+  reference: string;
+  channel: string | null;
+  proof: string | null;
+  status: "AWAITING" | "SUBMITTED" | "SUCCEEDED" | "REJECTED" | "CANCELLED";
+  created_at: string;
+  submitted_at: string | null;
+};
 
 export const getPayment = (db: DB, id: string) => one<Payment>(db, "SELECT * FROM payments WHERE id = ?", id);
+export const paymentFor = (db: DB, purpose: Purpose, refId: string) =>
+  one<Payment>(db, "SELECT * FROM payments WHERE purpose = ? AND ref_id = ? ORDER BY created_at DESC LIMIT 1", purpose, refId);
 
-/** Appelé par le webhook Stripe / le retour CMI / la passerelle de démonstration. Idempotent. */
-export function completePayment(db: DB, paymentId: string, providerId?: string) {
+/** Le client déclare son virement (moyen + capture du reçu). L'admin est prévenu. */
+export function submitTransferProof(db: DB, userId: string, paymentId: string, channel: string, proof: string | null) {
   tx(db, () => {
     const p = getPayment(db, paymentId);
-    if (!p || p.status !== "PENDING") return;
-    run(db, "UPDATE payments SET status = 'SUCCEEDED', provider_id = ? WHERE id = ?", providerId ?? null, p.id);
-    if (p.purpose === "BOOKING") markCardPaid(db, p.ref_id);
-    if (p.purpose === "SUBSCRIPTION") activateSubscription(db, p.ref_id);
-    if (p.purpose === "TOPUP") {
-      const t = one<{ status: string }>(db, "SELECT status FROM topups WHERE id = ?", p.ref_id);
-      if (t?.status === "PENDING") approveTopUp(db, p.ref_id);
+    if (!p || p.user_id !== userId) throw new AppError("NOT_FOUND");
+    if (p.status !== "AWAITING" && p.status !== "REJECTED") throw new AppError("INVALID_STATE");
+    if (!proof) throw new AppError("INVALID_INPUT");
+    run(db, "UPDATE payments SET status = 'SUBMITTED', channel = ?, proof = ?, submitted_at = ? WHERE id = ?", channel, proof, nowIso(), p.id);
+    for (const a of all<{ id: string }>(db, "SELECT id FROM users WHERE role = 'ADMIN' AND status = 'ACTIVE'")) {
+      notify(db, a.id, "transferToCheck", { ref: p.reference, amount: formatMAD(p.amount) }, "/admin/finances");
     }
   });
 }
 
-export function failPayment(db: DB, paymentId: string) {
-  run(db, "UPDATE payments SET status = 'FAILED' WHERE id = ? AND status = 'PENDING'", paymentId);
+/** Validation admin : réservation → fonds en séquestre ; abonnement → activé. Idempotent. */
+export function approveTransfer(db: DB, paymentId: string) {
+  tx(db, () => {
+    const p = getPayment(db, paymentId);
+    if (!p || p.status !== "SUBMITTED") throw new AppError("INVALID_STATE");
+    run(db, "UPDATE payments SET status = 'SUCCEEDED' WHERE id = ?", p.id);
+    if (p.purpose === "BOOKING") markTransferPaid(db, p.ref_id);
+    if (p.purpose === "SUBSCRIPTION") activateSubscription(db, p.ref_id);
+    notify(db, p.user_id, "transferApproved", { ref: p.reference, amount: formatMAD(p.amount) }, p.purpose === "BOOKING" ? `/espace/envois/${p.ref_id}` : "/espace/abonnement");
+  });
 }
+
+export function rejectTransfer(db: DB, paymentId: string) {
+  const p = getPayment(db, paymentId);
+  if (!p || p.status !== "SUBMITTED") throw new AppError("INVALID_STATE");
+  run(db, "UPDATE payments SET status = 'REJECTED' WHERE id = ?", p.id);
+  notify(db, p.user_id, "transferRejected", { ref: p.reference }, p.purpose === "BOOKING" ? `/espace/envois/${p.ref_id}` : "/espace/abonnement");
+}
+
+export const pendingTransfers = (db: DB) =>
+  all<Payment & { name: string; email: string }>(
+    db,
+    "SELECT p.*, u.name, u.email FROM payments p JOIN users u ON u.id = p.user_id WHERE p.status = 'SUBMITTED' ORDER BY p.submitted_at",
+  );

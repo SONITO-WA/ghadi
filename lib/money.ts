@@ -10,6 +10,6 @@ export function formatMAD(centimes: number, locale: "fr" | "ar" = "fr") {
   return locale === "ar" ? `${n} درهم` : `${n} DH`;
 }
 
-/** Commission plateforme (synthèse §2.4 : 15 à 25 %). */
-export const COMMISSION_RATE = 0.15;
+/** Marge GhaDi prélevée sur chaque livraison (incluse dans le prix affiché au client). */
+export const COMMISSION_RATE = 0.2;
 export const MIN_WITHDRAWAL = dh(100);

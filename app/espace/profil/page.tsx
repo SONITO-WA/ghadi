@@ -18,7 +18,7 @@ export default async function Profile() {
   const u = await requireUser();
   const { t, locale } = await getT();
   const cp = u.role === "CARRIER"
-    ? one<{ company_name: string; cin_number: string | null; cin_document: string | null; vehicle: string | null; verification: string; bio: string | null }>(getDb(), "SELECT * FROM carrier_profiles WHERE user_id = ?", u.id)
+    ? one<{ company_name: string; cin_number: string | null; cin_document: string | null; vehicle: string | null; verification: string; bio: string | null; rib: string | null }>(getDb(), "SELECT * FROM carrier_profiles WHERE user_id = ?", u.id)
     : undefined;
   const vStyle: Record<string, string> = { VERIFIED: "bg-ok-50 text-ok", PENDING: "bg-warn-50 text-warn", REJECTED: "bg-bad-50 text-bad" };
 
@@ -78,6 +78,11 @@ export default async function Profile() {
             <label className="field"><span className="label">{t.carrier.cin}</span><input name="cinNumber" defaultValue={cp.cin_number ?? ""} className="input num" dir="ltr" /></label>
             <label className="field"><span className="label">{t.carrier.cinDoc}</span><input name="cinDocument" type="file" accept="image/jpeg,image/png,image/webp" className="input" />{cp.cin_document && <a href={`/api/uploads/${cp.cin_document}`} target="_blank" className="text-sm font-bold text-royal underline">{t.admin.viewCin}</a>}</label>
           </div>
+          <label className="field">
+            <span className="label">{t.carrier.rib}</span>
+            <input name="rib" defaultValue={cp.rib ?? ""} inputMode="numeric" placeholder="000 000 0000000000000000 00" className="input num" dir="ltr" />
+            <span className="hint">{t.carrier.ribHint}</span>
+          </label>
           <label className="field"><span className="label">{t.carrier.bio}</span><textarea name="bio" rows={3} defaultValue={cp.bio ?? ""} className="input" /></label>
           <SubmitButton className="btn btn-royal justify-self-start">{t.carrier.sendDocs}</SubmitButton>
         </ActionForm>

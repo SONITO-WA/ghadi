@@ -11,7 +11,9 @@ import { formatMAD } from "@/lib/money";
 import { PaymentBadge, StatusBadge } from "@/components/StatusBadge";
 import { ActionForm } from "@/components/ActionForm";
 import { SubmitButton } from "@/components/ui";
-import { cancelBookingAction, payBookingAction, rateAction } from "../../actions";
+import { cancelBookingAction, rateAction } from "../../actions";
+import { TransferPanel } from "@/components/TransferPanel";
+import { paymentFor } from "@/lib/services/wallet";
 import { CodeCard, RatingInput } from "./parts";
 
 const FLOW = ["PENDING", "ACCEPTED", "PICKED_UP", "IN_TRANSIT", "DELIVERED"] as const;
@@ -115,12 +117,6 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
                 <span className="text-ink-soft">{t.payment[b.payment_method]}</span>
                 <PaymentBadge status={b.payment_status} t={t} />
               </p>
-              {b.payment_status === "AWAITING" && !stopped && (
-                <form action={payBookingAction} className="mt-3">
-                  <input type="hidden" name="id" value={b.id} />
-                  <SubmitButton className="btn btn-royal btn-sm">{t.shipment.payNow}</SubmitButton>
-                </form>
-              )}
             </div>
           </section>
 
@@ -141,6 +137,7 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
         </div>
 
         <aside className="grid content-start gap-4">
+          {b.payment_method === "TRANSFER" && !stopped && paymentFor(db, "BOOKING", b.id) && <TransferPanel payment={paymentFor(db, "BOOKING", b.id)!} />}
           {!stopped && b.status !== "DELIVERED" && (
             <CodeCard code={b.delivery_code} shareText={fmt(t.shipment.shareText, { ref: b.reference, code: b.delivery_code })} phone={b.recipient_phone} />
           )}

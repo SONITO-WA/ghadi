@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { guard, num, str, type ActionState } from "@/lib/action";
+import { AppError } from "@/lib/errors";
 import { getDb } from "@/lib/db/server";
 import { run } from "@/lib/db";
 import { requireUser } from "@/lib/session";
@@ -10,9 +11,9 @@ import { dh } from "@/lib/money";
 import { advance, cancelBooking, confirmDelivery, getBooking, rateBooking, respond } from "@/lib/services/bookings";
 import { cancelTrip, publishTrip, updateTrip } from "@/lib/services/trips";
 import { subscribe } from "@/lib/services/subscriptions";
-import { requestTopUp, requestWithdrawal, type TopUpChannel } from "@/lib/services/wallet";
+import { requestTopUp, requestWithdrawal, submitTransferProof, type TopUpChannel } from "@/lib/services/wallet";
+import { TRANSFER_CHANNELS } from "@/lib/bank";
 import { updateProfile } from "@/lib/services/auth";
-import { startCardPayment } from "@/lib/payments";
 import { saveImage } from "@/lib/storage";
 
 const done = (path: string) => revalidatePath(path, "layout");
@@ -33,11 +34,16 @@ export async function rateAction(_: ActionState, f: FormData): Promise<ActionSta
   return r;
 }
 
-export async function payBookingAction(f: FormData) {
-  const u = await requireUser("CLIENT");
-  const b = getBooking(getDb(), str(f, "id"));
-  if (!b || b.client_id !== u.id || b.payment_status !== "AWAITING") redirect("/espace/envois");
-  redirect(await startCardPayment({ userId: u.id, purpose: "BOOKING", refId: b.id, amount: b.price, label: `GhaDi ${b.reference}`, email: u.email }));
+/** Le client (ou le transporteur pour un abonnement) déclare son virement avec la capture du reçu. */
+export async function submitProofAction(_: ActionState, f: FormData): Promise<ActionState> {
+  const u = await requireUser("CLIENT", "CARRIER");
+  const channel = str(f, "channel");
+  const r = await guard(async () => {
+    const proof = await saveImage(f.get("proof") as File | null, "proof");
+    submitTransferProof(getDb(), u.id, str(f, "paymentId"), (TRANSFER_CHANNELS as readonly string[]).includes(channel) ? channel : "BANK_TRANSFER", proof);
+  }, "submitted");
+  done("/espace");
+  return r;
 }
 
 /* ---------------- Transporteur ---------------- */
@@ -102,31 +108,30 @@ export async function deliverAction(_: ActionState, f: FormData): Promise<Action
 
 export async function subscribeAction(f: FormData) {
   const u = await requireUser("CARRIER");
-  const method = str(f, "method") === "CARD" ? "CARD" : "WALLET";
+  const method = str(f, "method") === "TRANSFER" ? "TRANSFER" : "WALLET";
   const db = getDb();
-  let target = "/espace/abonnement?ok=1";
-  const r = await guard(async () => {
-    const { id, plan } = subscribe(db, u.id, str(f, "plan"), method);
-    if (method === "CARD") target = await startCardPayment({ userId: u.id, purpose: "SUBSCRIPTION", refId: id, amount: plan.price, label: `GhaDi — Abonnement ${plan.name}`, email: u.email });
-  });
+  const r = await guard(() => subscribe(db, u.id, str(f, "plan"), method));
   if (r?.error) redirect(`/espace/abonnement?error=${r.error}`);
-  redirect(target);
+  redirect(method === "TRANSFER" ? "/espace/abonnement?virement=1#virement" : "/espace/abonnement?ok=1");
 }
 
 export async function carrierDocsAction(_: ActionState, f: FormData): Promise<ActionState> {
   const u = await requireUser("CARRIER");
   const r = await guard(async () => {
     const doc = await saveImage(f.get("cinDocument") as File | null, "cin");
+    const rib = str(f, "rib").replace(/[\s-]/g, "");
+    if (rib && !/^\d{24}$/.test(rib)) throw new AppError("INVALID_RIB");
     const db = getDb();
     run(
       db,
-      `UPDATE carrier_profiles SET company_name = ?, cin_number = ?, vehicle = ?, bio = ?, cin_document = COALESCE(?, cin_document),
+      `UPDATE carrier_profiles SET company_name = ?, cin_number = ?, vehicle = ?, bio = ?, rib = ?, cin_document = COALESCE(?, cin_document),
          verification = CASE WHEN verification = 'REJECTED' AND ? IS NOT NULL THEN 'PENDING' ELSE verification END
        WHERE user_id = ?`,
       str(f, "companyName") || u.name,
       str(f, "cinNumber") || null,
       str(f, "vehicle") || null,
       str(f, "bio") || null,
+      rib || null,
       doc,
       doc,
       u.id,
@@ -149,14 +154,11 @@ export async function topupAction(_: ActionState, f: FormData): Promise<ActionSt
   const u = await requireUser();
   const channel = str(f, "channel") as TopUpChannel;
   const amount = dh(num(f, "amount"));
-  let target = "";
   const r = await guard(async () => {
-    const receipt = await saveImage(f.get("receipt") as File | null, "receipt").catch(() => null);
-    const t = requestTopUp(getDb(), u.id, amount, channel, receipt);
-    if (channel === "CARD") target = await startCardPayment({ userId: u.id, purpose: "TOPUP", refId: t.id, amount, label: `GhaDi — Recharge ${t.reference}`, email: u.email });
+    const receipt = await saveImage(f.get("receipt") as File | null, "receipt");
+    const t = requestTopUp(getDb(), u.id, amount, (TRANSFER_CHANNELS as readonly string[]).includes(channel) ? channel : "BANK_TRANSFER", receipt);
     return { reference: t.reference };
   }, "topup");
-  if (target) redirect(target);
   done("/espace/portefeuille");
   return r;
 }

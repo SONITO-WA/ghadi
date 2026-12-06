@@ -11,7 +11,7 @@ export const PLATFORM = "platform";
 export type Account = "AVAILABLE" | "HELD";
 export type Kind =
   | "TOPUP"
-  | "CARD_IN"
+  | "TRANSFER_IN"
   | "ESCROW_HOLD"
   | "ESCROW_RELEASE"
   | "ESCROW_REFUND"

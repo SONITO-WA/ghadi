@@ -2,7 +2,7 @@
 
 import { useActionState, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Banknote, Camera, CreditCard, ShieldAlert, Wallet } from "lucide-react";
+import { Banknote, Camera, Landmark, MapPin, ShieldAlert, Wallet } from "lucide-react";
 import { useT } from "@/components/I18nProvider";
 import { FormMessage, SubmitButton } from "@/components/ui";
 import { fmt } from "@/lib/i18n/fmt";
@@ -12,12 +12,12 @@ import { bookAction } from "./actions";
 type TripLite = { id: string; remainingKg: number; pricePerKg: number; minPrice: number; types: string[] };
 
 /** Réservation en 3 étapes : colis → destinataire → paiement. Un seul formulaire, aucune donnée perdue entre les étapes. */
-export function BookingWizard({ trip, initialKg, walletBalance }: { trip: TripLite; initialKg: number; walletBalance: number }) {
+export function BookingWizard({ trip, initialKg, walletBalance, pickup = "", dropoff = "" }: { trip: TripLite; initialKg: number; walletBalance: number; pickup?: string; dropoff?: string }) {
   const { t, locale } = useT();
   const [step, setStep] = useState(0);
   const [kg, setKg] = useState(initialKg);
   const [type, setType] = useState(trip.types.includes("MEDIUM") ? "MEDIUM" : trip.types[0]);
-  const [method, setMethod] = useState<"CASH" | "CARD" | "WALLET">("CASH");
+  const [method, setMethod] = useState<"CASH" | "TRANSFER" | "WALLET">("CASH");
   const [preview, setPreview] = useState<string | null>(null);
   const [state, action] = useActionState(bookAction, null);
   const form = useRef<HTMLFormElement>(null);
@@ -33,7 +33,7 @@ export function BookingWizard({ trip, initialKg, walletBalance }: { trip: TripLi
 
   const methods = [
     { id: "CASH" as const, icon: Banknote, title: t.book.cash, desc: t.book.cashD },
-    { id: "CARD" as const, icon: CreditCard, title: t.book.card, desc: t.book.cardD },
+    { id: "TRANSFER" as const, icon: Landmark, title: t.book.transfer, desc: t.book.transferD },
     { id: "WALLET" as const, icon: Wallet, title: t.book.wallet, desc: fmt(t.book.walletD, { balance: formatMAD(walletBalance, locale) }), disabled: walletBalance < price },
   ];
 
@@ -91,6 +91,16 @@ export function BookingWizard({ trip, initialKg, walletBalance }: { trip: TripLi
         {/* Étape 2 : destinataire */}
         <fieldset data-step="1" hidden={step !== 1} className="grid gap-4">
           <legend className="sr-only">{t.book.step2}</legend>
+          <div className="grid gap-3 rounded-2xl bg-cream p-3">
+            <label className="field">
+              <span className="label flex items-center gap-1.5"><MapPin className="size-4 text-royal" aria-hidden />{t.book.pickup}</span>
+              <input name="pickupAddress" defaultValue={pickup} maxLength={200} placeholder={t.book.pickupHint} className="input" />
+            </label>
+            <label className="field">
+              <span className="label flex items-center gap-1.5"><MapPin className="size-4 text-orange" aria-hidden />{t.book.dropoff}</span>
+              <input name="dropoffAddress" defaultValue={dropoff} maxLength={200} placeholder={t.book.dropoffHint} className="input" />
+            </label>
+          </div>
           <div className="field">
             <label htmlFor="recipientName" className="label">{t.book.recipientName}</label>
             <input id="recipientName" name="recipientName" required autoComplete="off" className="input" />

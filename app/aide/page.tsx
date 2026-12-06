@@ -14,7 +14,7 @@ export default function Help() {
           <li>L&apos;expéditeur déclare honnêtement le contenu, le poids et la valeur du colis.</li>
           <li>Le transporteur n&apos;est payé qu&apos;après la saisie du code de livraison remis au destinataire.</li>
           <li>Annulation gratuite tant que le colis n&apos;est pas pris en charge ; remboursement intégral des paiements en ligne.</li>
-          <li>Commission plateforme : 15 % du prix de la livraison, incluse dans le prix affiché.</li>
+          <li>Marge GhaDi : 20 % du prix de la livraison, incluse dans le prix affiché. Le reste est viré au transporteur dès que la livraison est confirmée par le code.</li>
         </ul>
       </section>
       <section id="confidentialite" className="mt-10 scroll-mt-24">

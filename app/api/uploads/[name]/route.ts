@@ -17,7 +17,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ name: stri
     u.role === "ADMIN" ||
     !!one(db, "SELECT 1 FROM bookings b JOIN trips t ON t.id = b.trip_id WHERE b.photo = ? AND (b.client_id = ? OR t.carrier_id = ?)", name, u.id, u.id) ||
     !!one(db, "SELECT 1 FROM carrier_profiles WHERE cin_document = ? AND user_id = ?", name, u.id) ||
-    !!one(db, "SELECT 1 FROM topups WHERE receipt = ? AND user_id = ?", name, u.id);
+    !!one(db, "SELECT 1 FROM topups WHERE receipt = ? AND user_id = ?", name, u.id) ||
+    !!one(db, "SELECT 1 FROM payments WHERE proof = ? AND user_id = ?", name, u.id);
   if (!allowed) return new NextResponse(null, { status: 403 });
   const f = readImage(name);
   if (!f) return new NextResponse(null, { status: 404 });

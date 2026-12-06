@@ -1,16 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { run } from "@/lib/db";
+import { one, run } from "@/lib/db";
 import { balance, post, PLATFORM } from "@/lib/services/ledger";
 import { confirmDelivery, createBooking, advance, respond, rateBooking, getBooking } from "@/lib/services/bookings";
-import { completePayment, createPayment, requestTopUp, approveTopUp, requestWithdrawal, settleWithdrawal } from "@/lib/services/wallet";
+import { approveTransfer, paymentFor, rejectTransfer, requestTopUp, approveTopUp, requestWithdrawal, settleWithdrawal, submitTransferProof } from "@/lib/services/wallet";
 import { activeSubscription, subscribe } from "@/lib/services/subscriptions";
-import { seed } from "@/lib/db/seed";
+import { seed, seedDemo } from "@/lib/db/seed";
 import { searchTrips } from "@/lib/services/trips";
 import { authenticate } from "@/lib/services/auth";
 import { dh } from "@/lib/money";
 import { freshDb, makeCarrier, makeClient, makeTrip } from "./helpers";
 
-const parcel = (tripId: string, paymentMethod: "CASH" | "CARD" | "WALLET") => ({
+const parcel = (tripId: string, paymentMethod: "CASH" | "TRANSFER" | "WALLET") => ({
   tripId, weightKg: 20, parcelType: "MEDIUM", recipientName: "Hamza", recipientPhone: "+212663112233", paymentMethod,
 });
 
@@ -45,23 +45,48 @@ describe("Paiements", () => {
     expect(() => createBooking(db, cl.id, parcel(t.id, "WALLET"))).toThrowError(expect.objectContaining({ code: "INSUFFICIENT_FUNDS" }));
   });
 
-  it("carte : fonds placés en séquestre après confirmation du prestataire, puis versés à la livraison", () => {
+  it("virement : en séquestre après validation admin de la preuve, puis versé à la livraison", () => {
     const db = freshDb();
     const c = makeCarrier(db);
     const cl = makeClient(db);
     const t = makeTrip(db, c.id);
-    const b = createBooking(db, cl.id, parcel(t.id, "CARD"));
+    const b = createBooking(db, cl.id, parcel(t.id, "TRANSFER"));
     expect(b.payment_status).toBe("AWAITING");
+    const p = paymentFor(db, "BOOKING", b.id)!;
+    expect(p.reference).toBe(b.reference);
+    expect(p.amount).toBe(b.price);
     expect(() => respond(db, c.id, b.id, true)).toThrowError(expect.objectContaining({ code: "AWAITING_PAYMENT" }));
-    const pid = createPayment(db, cl.id, "BOOKING", b.id, b.price, "sandbox");
-    completePayment(db, pid);
-    completePayment(db, pid); // idempotent
+    expect(() => submitTransferProof(db, cl.id, p.id, "MOBILE_BANKING", null)).toThrowError(expect.objectContaining({ code: "INVALID_INPUT" }));
+    submitTransferProof(db, cl.id, p.id, "MOBILE_BANKING", "proof-aaaaaaaaaaaaaaaaaaaaaaaa.jpg");
+    rejectTransfer(db, p.id); // virement non retrouvé : le client peut renvoyer une preuve
+    expect(getBooking(db, b.id)!.payment_status).toBe("AWAITING");
+    submitTransferProof(db, cl.id, p.id, "BANK_TRANSFER", "proof-bbbbbbbbbbbbbbbbbbbbbbbb.jpg");
+    approveTransfer(db, p.id);
+    expect(() => approveTransfer(db, p.id)).toThrow(); // idempotent : pas de double crédit
     expect(balance(db, cl.id, "HELD")).toBe(b.price);
     respond(db, c.id, b.id, true);
     advance(db, c.id, b.id);
     confirmDelivery(db, c.id, b.id, b.delivery_code);
     expect(balance(db, cl.id, "HELD")).toBe(0);
     expect(balance(db, c.id)).toBe(dh(200 - 99) + b.price - b.commission);
+  });
+
+  it("livraison confirmée : part transporteur (prix − 20 %) envoyée automatiquement en virement vers son RIB", () => {
+    const db = freshDb();
+    const c = makeCarrier(db);
+    run(db, "UPDATE carrier_profiles SET rib = '011780000012345678901234' WHERE user_id = ?", c.id);
+    const cl = makeClient(db, "c@test.ma", 300);
+    const t = makeTrip(db, c.id);
+    const b = createBooking(db, cl.id, parcel(t.id, "WALLET"));
+    expect(b.commission).toBe(Math.round(b.price * 0.2));
+    respond(db, c.id, b.id, true);
+    advance(db, c.id, b.id);
+    const before = balance(db, c.id);
+    confirmDelivery(db, c.id, b.id, b.delivery_code);
+    const w = one<{ amount: number; rib: string; status: string; booking_id: string }>(db, "SELECT * FROM withdrawals WHERE user_id = ?", c.id)!;
+    expect(w).toMatchObject({ amount: b.price - b.commission, rib: "011780000012345678901234", status: "PENDING", booking_id: b.id });
+    expect(balance(db, c.id)).toBe(before); // crédité puis aussitôt mis en virement
+    expect(balance(db, PLATFORM)).toBeGreaterThanOrEqual(b.commission);
   });
 
   it("cash : commission prélevée sur le solde prépayé ; solde vide = mission refusée", () => {
@@ -95,12 +120,14 @@ describe("Paiements", () => {
 });
 
 describe("Abonnements, recharges, retraits, avis", () => {
-  it("abonnement par carte : actif seulement après paiement", () => {
+  it("abonnement par virement : actif seulement après validation du virement", () => {
     const db = freshDb();
     const c = makeCarrier(db, "c@test.ma", { subscribed: false });
-    const { id } = subscribe(db, c.id, "PRO", "CARD");
+    const { id } = subscribe(db, c.id, "PRO", "TRANSFER");
     expect(activeSubscription(db, c.id)).toBeUndefined();
-    completePayment(db, createPayment(db, c.id, "SUBSCRIPTION", id, dh(249), "sandbox"));
+    const p = paymentFor(db, "SUBSCRIPTION", id)!;
+    submitTransferProof(db, c.id, p.id, "MOBILE_BANKING", "proof-cccccccccccccccccccccccc.jpg");
+    approveTransfer(db, p.id);
     expect(activeSubscription(db, c.id)?.plan_code).toBe("PRO");
   });
 
@@ -133,11 +160,13 @@ describe("Abonnements, recharges, retraits, avis", () => {
   });
 });
 
-describe("Données de démonstration", () => {
-  it("le seed crée des trajets réservables et des comptes de test valides", () => {
+describe("Données de départ", () => {
+  it("base neuve vide avec un admin ; npm run db:demo ajoute des trajets et comptes de test valides", () => {
     const db = freshDb();
     run(db, "DELETE FROM plans");
     seed(db);
+    expect(searchTrips(db, {})).toHaveLength(0); // base neuve : vide, seulement l'admin
+    seedDemo(db);
     expect(searchTrips(db, {}).length).toBeGreaterThan(20);
     expect(authenticate(db, "salma@ghadi.ma", "ghadi2026").role).toBe("CLIENT");
     expect(authenticate(db, "atlas@ghadi.ma", "ghadi2026").role).toBe("CARRIER");

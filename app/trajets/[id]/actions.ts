@@ -6,8 +6,6 @@ import { getDb } from "@/lib/db/server";
 import { currentUser } from "@/lib/session";
 import { createBooking, type PaymentMethod } from "@/lib/services/bookings";
 import { saveImage } from "@/lib/storage";
-import { startCardPayment } from "@/lib/payments";
-import { cityName } from "@/lib/cities";
 
 export async function bookAction(_: ActionState, f: FormData): Promise<ActionState> {
   const user = await currentUser();
@@ -24,12 +22,12 @@ export async function bookAction(_: ActionState, f: FormData): Promise<ActionSta
       photo,
       recipientName: str(f, "recipientName"),
       recipientPhone: str(f, "recipientPhone"),
-      paymentMethod: ["CASH", "CARD", "WALLET"].includes(method) ? method : "CASH",
+      paymentMethod: ["CASH", "TRANSFER", "WALLET"].includes(method) ? method : "CASH",
+      pickupAddress: str(f, "pickupAddress"),
+      dropoffAddress: str(f, "dropoffAddress"),
     });
-    target =
-      b.payment_method === "CARD"
-        ? await startCardPayment({ userId: user.id, purpose: "BOOKING", refId: b.id, amount: b.price, label: `GhaDi ${b.reference} — ${cityName(b.from_city)} → ${cityName(b.to_city)}`, email: user.email })
-        : `/espace/envois/${b.id}?nouveau=1`;
+    // Virement : la page de suivi affiche le RIB, la référence et le formulaire de preuve.
+    target = `/espace/envois/${b.id}?nouveau=1`;
   });
   if (res?.error) return res;
   redirect(target);

@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS carrier_profiles (
   verification  TEXT NOT NULL DEFAULT 'PENDING' CHECK (verification IN ('PENDING','VERIFIED','REJECTED')),
   rating_avg    REAL NOT NULL DEFAULT 0,
   rating_count  INTEGER NOT NULL DEFAULT 0,
-  bio           TEXT
+  bio           TEXT,
+  rib           TEXT
 );
 
 CREATE TABLE IF NOT EXISTS plans (
@@ -80,10 +81,12 @@ CREATE TABLE IF NOT EXISTS bookings (
   recipient_phone TEXT NOT NULL,
   price           INTEGER NOT NULL,
   commission      INTEGER NOT NULL,
-  payment_method  TEXT NOT NULL CHECK (payment_method IN ('CASH','CARD','WALLET')),
+  payment_method  TEXT NOT NULL CHECK (payment_method IN ('CASH','TRANSFER','WALLET')),
   payment_status  TEXT NOT NULL CHECK (payment_status IN ('UNPAID','AWAITING','HELD','PAID','REFUNDED')),
   status          TEXT NOT NULL CHECK (status IN ('PENDING','ACCEPTED','REFUSED','PICKED_UP','IN_TRANSIT','DELIVERED','CANCELLED')),
   delivery_code   TEXT NOT NULL,
+  pickup_address  TEXT,
+  dropoff_address TEXT,
   code_attempts   INTEGER NOT NULL DEFAULT 0,
   created_at      TEXT NOT NULL,
   updated_at      TEXT NOT NULL
@@ -143,22 +146,26 @@ CREATE TABLE IF NOT EXISTS withdrawals (
   user_id    TEXT NOT NULL REFERENCES users(id),
   amount     INTEGER NOT NULL CHECK (amount > 0),
   rib        TEXT,
+  booking_id TEXT,              -- renseigné pour un versement automatique après livraison
   status     TEXT NOT NULL CHECK (status IN ('PENDING','PAID','REJECTED')),
   created_at TEXT NOT NULL
 );
 
--- Sessions de paiement carte (Stripe / CMI / bac à sable)
+-- Paiements par virement (RIB, application bancaire, mobile money, agence) validés par l'admin
 CREATE TABLE IF NOT EXISTS payments (
-  id          TEXT PRIMARY KEY,
-  user_id     TEXT NOT NULL REFERENCES users(id),
-  purpose     TEXT NOT NULL CHECK (purpose IN ('BOOKING','SUBSCRIPTION','TOPUP')),
-  ref_id      TEXT NOT NULL,
-  amount      INTEGER NOT NULL,
-  provider    TEXT NOT NULL,
-  provider_id TEXT,
-  status      TEXT NOT NULL CHECK (status IN ('PENDING','SUCCEEDED','FAILED')),
-  created_at  TEXT NOT NULL
+  id           TEXT PRIMARY KEY,
+  user_id      TEXT NOT NULL REFERENCES users(id),
+  purpose      TEXT NOT NULL CHECK (purpose IN ('BOOKING','SUBSCRIPTION')),
+  ref_id       TEXT NOT NULL,
+  amount       INTEGER NOT NULL,
+  reference    TEXT NOT NULL,
+  channel      TEXT,
+  proof        TEXT,
+  status       TEXT NOT NULL CHECK (status IN ('AWAITING','SUBMITTED','SUCCEEDED','REJECTED','CANCELLED')),
+  created_at   TEXT NOT NULL,
+  submitted_at TEXT
 );
+CREATE INDEX IF NOT EXISTS idx_payments_ref ON payments(purpose, ref_id);
 
 CREATE TABLE IF NOT EXISTS notifications (
   id         TEXT PRIMARY KEY,

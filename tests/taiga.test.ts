@@ -141,7 +141,7 @@ describe("US8 / #8 — Confirmation de réception par code", () => {
     expect(after.status).toBe("DELIVERED");
     expect(after.payment_status).toBe("PAID");
     expect(balance(db, client.id, "HELD")).toBe(0);
-    expect(balance(db, carrier.id)).toBe(dh(200 - 99) + dh(60) - dh(9)); // 15 % de commission
+    expect(balance(db, carrier.id)).toBe(dh(200 - 99) + dh(60) - dh(12)); // 20 % de marge, sans RIB : reste au portefeuille
   });
 
   it("bloque après 5 tentatives erronées", () => {

@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { all, newId, nowIso, one, run, tx, type DB } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { post, PLATFORM } from "./ledger";
@@ -30,8 +31,8 @@ export function activeSubscription(db: DB, userId: string) {
   );
 }
 
-/** Crée la ligne d'abonnement. Paiement wallet : immédiat. Carte : en attente du prestataire. */
-export function subscribe(db: DB, userId: string, planCode: string, method: "WALLET" | "CARD") {
+/** Crée la ligne d'abonnement. Portefeuille : immédiat. Virement : actif dès validation du virement par l'admin. */
+export function subscribe(db: DB, userId: string, planCode: string, method: "WALLET" | "TRANSFER") {
   const plan = one<Plan>(db, "SELECT * FROM plans WHERE code = ?", planCode);
   if (!plan) throw new AppError("NOT_FOUND");
   const u = one<{ role: string }>(db, "SELECT role FROM users WHERE id = ?", userId);
@@ -59,6 +60,12 @@ export function subscribe(db: DB, userId: string, planCode: string, method: "WAL
         { userId: PLATFORM, account: "AVAILABLE", amount: plan.price, kind: "SUBSCRIPTION", refType: "subscription", refId: id },
       ]);
       activateSubscription(db, id);
+    } else {
+      // Une seule demande de virement en attente à la fois : on annule les précédentes non payées.
+      run(db, "UPDATE subscriptions SET status = 'CANCELLED' WHERE user_id = ? AND status = 'PENDING' AND id <> ?", userId, id);
+      run(db, "UPDATE payments SET status = 'CANCELLED' WHERE user_id = ? AND purpose = 'SUBSCRIPTION' AND status IN ('AWAITING','SUBMITTED') AND ref_id <> ?", userId, id);
+      const reference = "AB-" + crypto.randomBytes(3).toString("hex").toUpperCase();
+      run(db, "INSERT INTO payments (id, user_id, purpose, ref_id, amount, reference, status, created_at) VALUES (?,?, 'SUBSCRIPTION', ?,?,?, 'AWAITING', ?)", newId(), userId, id, plan.price, reference, nowIso());
     }
     return { id, plan };
   });

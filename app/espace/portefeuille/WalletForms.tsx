@@ -6,9 +6,9 @@ import { FormMessage, SubmitButton } from "@/components/ui";
 import { fmt } from "@/lib/i18n/fmt";
 import { topupAction, withdrawAction } from "../actions";
 
-export function WalletForms() {
+export function WalletForms({ bank }: { bank: { rib: string; holder: string; configured: boolean } }) {
   const { t } = useT();
-  const [channel, setChannel] = useState("CARD");
+  const [channel, setChannel] = useState("MOBILE_BANKING");
   const [top, topRun] = useActionState(topupAction, null);
   const [wd, wdRun] = useActionState(withdrawAction, null);
   const ref = top?.data?.reference as string | undefined;
@@ -20,13 +20,15 @@ export function WalletForms() {
           <label className="field"><span className="label">{t.wallet.amount}</span><input name="amount" type="number" min="10" max="50000" required defaultValue={200} className="input num" /></label>
           <label className="field"><span className="label">{t.wallet.channel}</span>
             <select name="channel" className="input" value={channel} onChange={(e) => setChannel(e.target.value)}>
-              {(["CARD", "BANK_TRANSFER", "CASH_AGENCY", "MOBILE_MONEY"] as const).map((c) => <option key={c} value={c}>{t.wallet[c]}</option>)}
+              {(["MOBILE_BANKING", "BANK_TRANSFER", "MOBILE_MONEY", "CASH_AGENCY"] as const).map((c) => <option key={c} value={c}>{t.wallet[c]}</option>)}
             </select>
           </label>
         </div>
-        {channel !== "CARD" && (
-          <label className="field"><span className="label">{t.wallet.receipt}</span><input name="receipt" type="file" accept="image/*" className="input" /></label>
-        )}
+        <p className="rounded-xl bg-cream p-3 text-sm">
+          <span className="block text-ink-soft">{t.transfer.holder} : <b className="text-ink">{bank.holder}</b></span>
+          <span className="block text-ink-soft">{t.transfer.rib} : <b className="text-ink num" dir="ltr">{bank.rib}</b></span>
+        </p>
+        <label className="field"><span className="label">{t.wallet.receipt}</span><input name="receipt" type="file" required accept="image/jpeg,image/png,image/webp" className="input" /></label>
         {ref && <p role="status" className="rounded-xl bg-ok-50 px-4 py-3 text-sm font-semibold text-ok">{fmt(t.wallet.topupRef, { ref })}</p>}
         <FormMessage state={top?.error ? top : null} />
         <SubmitButton className="btn btn-primary justify-self-start">{t.wallet.topup}</SubmitButton>

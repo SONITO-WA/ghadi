@@ -7,6 +7,7 @@ import { history } from "@/lib/services/ledger";
 import { userTopUps, userWithdrawals, walletSummary } from "@/lib/services/wallet";
 import { formatMAD } from "@/lib/money";
 import { WalletForms } from "./WalletForms";
+import { bankDetails } from "@/lib/bank";
 
 export const metadata = { title: "Portefeuille" };
 
@@ -53,7 +54,7 @@ export default async function WalletPage() {
         </ul>
       )}
 
-      <WalletForms />
+      <WalletForms bank={bankDetails()} />
 
       <section aria-labelledby="mv">
         <h2 id="mv" className="text-lg font-extrabold">{t.wallet.movements}</h2>
