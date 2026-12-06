@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getT } from "@/lib/i18n";
 import { currentUser } from "@/lib/session";
+import { getDb, hasDemoData } from "@/lib/db/server";
 import { AuthShell } from "../AuthShell";
 import { GoogleButton, OrDivider } from "../GoogleButton";
 import { LoginForm } from "../forms";
@@ -22,7 +23,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         {t.auth.noAccount}{" "}
         <Link href={`/inscription${next ? `?next=${encodeURIComponent(next)}` : ""}`} className="font-bold text-royal hover:underline">{t.nav.signup}</Link>
       </p>
-      {process.env.NODE_ENV !== "production" && (
+      {process.env.NODE_ENV !== "production" && hasDemoData(getDb()) && (
         <details className="mt-8 rounded-2xl border border-dashed border-sand-300 p-4 text-sm">
           <summary className="font-bold">{t.auth.demoAccounts}</summary>
           <ul className="mt-2 grid gap-1 num" dir="ltr">

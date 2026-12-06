@@ -12,7 +12,7 @@
     "icons": "node scripts/make-icons.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "db:demo": "node scripts/reset-db.mjs --demo"
+    "db:demo": "node scripts/demo-data.mjs"
   },
   "engines": {
     "node": ">=22.13"

@@ -38,19 +38,19 @@ Ouvre http://localhost:3000. Au premier démarrage, la base `data/ghadi.db` est 
 
 ### Données de démonstration (facultatif, pour une soutenance)
 
-Arrête le serveur, puis :
+Serveur lancé ou non :
 
 ```powershell
 npm run db:demo
 ```
 
-Au prochain `npm run dev`, la base est recréée avec 8 transporteurs vérifiés, des dizaines de trajets retour, des livraisons et des avis. Comptes (mot de passe `ghadi2026`) : `salma@ghadi.ma` (expéditrice), `atlas@ghadi.ma` (transporteur), `admin@ghadi.ma`.
+Au prochain chargement d'une page, la base est complétée (sans rien effacer) avec 8 transporteurs vérifiés, des dizaines de trajets retour, des livraisons et des avis. Comptes (mot de passe `ghadi2026`) : `salma@ghadi.ma` (expéditrice), `atlas@ghadi.ma` (transporteur), `admin@ghadi.ma`.
 
 En développement, sans passerelle SMS/e-mail, **le code de vérification s'affiche à l'écran** et le **lien de réinitialisation** du mot de passe aussi (ils sont enregistrés dans la table `outbox`).
 
 ### Tout effacer (base vide)
 
-Arrête le serveur, puis :
+⚠ Supprime **tous** les comptes, trajets et réservations (seul l'admin est recréé). Arrête le serveur, puis :
 
 ```powershell
 npm run db:reset

@@ -1,4 +1,4 @@
-// Remet la base à zéro (et, avec --demo, la recrée avec les données de démonstration).
+// Remet la base à zéro (et, avec --demo, la recrée avec les données de démonstration : `npm run db:reset -- --demo`).
 // Arrête le serveur avant : sous Windows, une base ouverte ne peut pas être supprimée.
 import fs from "node:fs";
 

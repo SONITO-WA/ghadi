@@ -162,4 +162,4 @@ Capture : …
 ```
 
 Remettre à zéro entre deux campagnes : arrêter le serveur, puis `npm run db:reset`.
-Pour une démonstration avec des données déjà remplies : `npm run db:demo` (comptes `salma@ghadi.ma`, `atlas@ghadi.ma`, mot de passe `ghadi2026`).
+Pour une démonstration avec des données déjà remplies : `npm run db:demo` (ajoute les comptes `salma@ghadi.ma`, `atlas@ghadi.ma`, mot de passe `ghadi2026`, sans effacer le reste).
