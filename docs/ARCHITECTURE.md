@@ -15,7 +15,7 @@ Ce dossier traduit les livrables du projet (rapport Taiga, TP1 et dossier de syn
 | Animations | **Motion** (ex-Framer Motion) | Route animée du hero, transitions de statut, respect de `prefers-reduced-motion` |
 | Base de données | **SQLite via `node:sqlite`** (Node ≥ 22) | Zéro installation pour la démo locale ; SQL standard portable vers PostgreSQL (voir §6) |
 | Auth | Sessions **JWT (jose) en cookie httpOnly** + **bcrypt** ; **Google OAuth 2.0** (code flow) ; **OTP téléphone** | Contrôle total des rôles et de la suspension (TS08) — le statut est revérifié à chaque requête |
-| Paiement | Interface `PaymentProvider` : **Stripe Checkout** (si clé), **CMI** (prêt à brancher), **bac à sable** local | Les 3 modes : Cash à la livraison, Carte, Wallet séquestre |
+| Paiement | **Virement / application bancaire** vers le RIB de GhaDi (preuve validée par l'admin), **espèces**, **portefeuille** | Fonctionne sans passerelle ; séquestre jusqu'à la livraison ; marge 20 % ; versement automatique au RIB du transporteur |
 | Wallet | **Grand livre immuable** (triggers SQL interdisant UPDATE/DELETE) | Solde toujours calculé, jamais modifié (exigence de la synthèse §4.5) |
 | PWA | `manifest.webmanifest` + **Service Worker** maison | Installable Android / iOS / Windows / macOS, page hors-ligne, cache des assets |
 | i18n | Dictionnaires FR / AR, `dir="rtl"`, polices *Plus Jakarta Sans* + *Cairo* | Bilingue natif, inversion propre des composants |
@@ -53,8 +53,8 @@ flowchart LR
 
     subgraph Ext["Services externes"]
         G["Google OAuth 2.0"]
-        ST["Stripe Checkout"]
-        CMI["CMI Maroc (adapter)"]
+        BK["Banque GhaDi (RIB)<br/>virements clients / transporteurs"]
+        OSM["OpenStreetMap<br/>tuiles + géocodage"]
         SMS["Passerelle SMS / e-mail<br/>(adapter, console en dev)"]
     end
 
@@ -67,7 +67,8 @@ flowchart LR
     SVC --> NOTIF --> SMS
     API <--> G
     API <--> ST
-    SVC -.-> CMI
+    SVC -.-> BK
+    RSC -.-> OSM
 ```
 
 ### Organisation en couches
@@ -78,7 +79,7 @@ flowchart TB
     ACT --> S["lib/services/** — règles métier pures, testées"]
     S --> R["lib/db — accès SQL, transactions"]
     S --> L["lib/services/ledger.ts — grand livre"]
-    S --> P["lib/payments — Stripe / CMI / Sandbox"]
+    S --> P["lib/bank.ts — RIB GhaDi, virements"]
 ```
 
 Les règles métier ne dépendent jamais de React : elles prennent une connexion `db` en paramètre, ce qui permet de les tester sur une base en mémoire.
@@ -134,7 +135,8 @@ classDiagram
       +photo
       +recipientName, recipientPhone
       +price, commission
-      +paymentMethod: CASH | CARD | WALLET
+      +paymentMethod: CASH | TRANSFER | WALLET
+      +pickupAddress, dropoffAddress
       +paymentStatus: UNPAID | HELD | PAID | REFUNDED
       +status
       +deliveryCode (OTP 6 chiffres)
@@ -315,17 +317,17 @@ sequenceDiagram
     actor D as Destinataire
     participant B as bookings service
     participant L as Ledger
-    participant P as PaymentProvider
+    actor A as Admin
 
     C->>B: Réserver (colis, poids, destinataire, mode de paiement)
     B->>B: vérifie remaining_kg ≥ poids
     B->>B: remaining_kg -= poids · code OTP 6 chiffres
     alt WALLET
         B->>L: AVAILABLE −prix / HELD +prix (blocage séquestre)
-    else CARD
-        B->>P: createCheckout(prix)
-        P-->>C: Stripe / bac à sable
-        P->>B: paiement confirmé
+    else TRANSFER (RIB / application bancaire)
+        B-->>C: RIB GhaDi + référence GD-…
+        C->>B: preuve du virement (capture)
+        A->>B: valide le virement reçu
         B->>L: HELD +prix (fonds en séquestre)
     else CASH
         B->>B: paymentStatus = UNPAID
@@ -348,10 +350,12 @@ sequenceDiagram
         B-->>T: « Code incorrect » — statut inchangé
     else code correct (TS07)
         B->>B: statut = Livrée
-        alt WALLET / CARD
+        alt WALLET / TRANSFER
             B->>L: client HELD −prix
-            B->>L: transporteur AVAILABLE +(prix − commission)
-            B->>L: plateforme AVAILABLE +commission
+            B->>L: transporteur AVAILABLE +(prix − 20 %)
+            B->>L: plateforme AVAILABLE +20 %
+            B->>A: ordre de virement automatique vers le RIB du transporteur
+            A-->>T: virement bancaire (« Marquer viré »)
         else CASH
             B->>B: paymentStatus = PAID (encaissé en espèces)
             B->>L: transporteur AVAILABLE −commission · plateforme +commission
@@ -426,7 +430,7 @@ sequenceDiagram
 | #3 | Évaluation des transporteurs | 4 | `bookings.ts#rate` | unitaire |
 | #9 | Consultation des statistiques des trajets | 4 | `lib/services/admin.ts#stats`, `app/admin` | unitaire |
 
-**Hors backlog mais demandés (cahier des charges / synthèse)** : paiement carte (Stripe / CMI), wallet séquestre + ledger, recharge par code de référence, retraits, réinitialisation du mot de passe (US16 du TP1), PWA, FR/AR.
+**Hors backlog mais demandés (cahier des charges / synthèse)** : paiement par virement / application bancaire, versement automatique au transporteur, carte interactive, wallet séquestre + ledger, recharge par code de référence, retraits, réinitialisation du mot de passe (US16 du TP1), PWA, FR/AR.
 
 ### Scénarios de test → fichiers
 
@@ -456,14 +460,14 @@ ghadi-project/
 │  ├─ (auth)/connexion|inscription|verification|mot-de-passe-oublie|reinitialiser
 │  ├─ espace/                    # client & transporteur (envois, trajets, demandes, abonnement, portefeuille, profil)
 │  ├─ admin/                     # back-office (KPIs, utilisateurs, trajets, finances)
-│  ├─ paiement/sandbox           # passerelle carte de démonstration
+│  ├─ carte/                     # carte interactive (adresses, choix du trajet)
 │  ├─ hors-ligne/                # page offline
-│  └─ api/                       # google oauth, webhook stripe, uploads
+│  └─ api/                       # google oauth, géocodage, trajets, push, uploads
 ├─ components/                   # UI (Logo, RouteHero, SearchForm, TripTicket, Timeline…)
 ├─ lib/
 │  ├─ db/ (schema.sql, index.ts, seed.ts)
 │  ├─ services/ (auth, trips, bookings, ledger, wallet, subscriptions, admin, notify)
-│  ├─ payments/ (stripe, cmi, sandbox)
+│  ├─ bank.ts, geo.ts
 │  ├─ i18n/ (fr.ts, ar.ts)
 │  └─ session.ts, cities.ts, money.ts
 ├─ public/ (manifest, sw.js, icons/, brand/)
@@ -475,5 +479,5 @@ ghadi-project/
 
 - **PostgreSQL** : `lib/db/schema.sql` est du SQL standard (TEXT/INTEGER/REAL). Remplacer l'adaptateur `lib/db/index.ts` par `pg` ; les services n'utilisent que `prepare().get/all/run` et `transaction()`.
 - **Fichiers** : remplacer `lib/storage.ts` par S3 / Cloudflare R2.
-- **Paiement** : renseigner `STRIPE_SECRET_KEY` (+ `STRIPE_WEBHOOK_SECRET`) ou implémenter `lib/payments/cmi.ts` (formulaire 3-D Secure CMI, hash SHA-512).
+- **Paiement** : renseigner le RIB de GhaDi (`GHADI_RIB`). Pour automatiser aussi l'envoi des virements, il faudra un contrat d'API avec une banque (ou un prestataire de paiement agréé) ; le reste du flux est déjà automatique.
 - **Protection des données** : CIN visibles par l'admin uniquement, téléphone du destinataire visible par le transporteur seulement après acceptation. Aucune déclaration CNDP n'est faite à ce stade : ne pas afficher de mention de conformité tant qu'elle n'est pas obtenue. Conserver de l'argent client relève de la loi 103-12 (établissement de paiement) : en V1, privilégier Cash + commission sur solde prépayé, faire valider par un juriste.

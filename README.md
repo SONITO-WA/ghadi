@@ -30,23 +30,25 @@ npm run setup
 npm run dev
 ```
 
-Ouvre http://localhost:3000. Au premier démarrage, la base `data/ghadi.db` est créée et **pré-peuplée** : 8 transporteurs vérifiés (Agadir, Casablanca, Tanger, Fès, Laâyoune, Taroudant, Oujda, Marrakech), des dizaines de trajets retour sur les 14 prochains jours, des livraisons passées avec avis, des envois en cours. Chaque membre a sa propre base locale (elle n'est pas dans Git).
+Ouvre http://localhost:3000. Au premier démarrage, la base `data/ghadi.db` est créée **vide** : seulement les formules d'abonnement et le compte administrateur `admin@ghadi.ma` (mot de passe `ghadi2026`, ou la valeur de `ADMIN_PASSWORD` dans `.env.local`). Chaque membre a sa propre base locale (elle n'est pas dans Git).
+
+**Tester l'application** : suivre la séquence du testeur dans [`docs/PLAN_DE_TEST.md`](docs/PLAN_DE_TEST.md).
 
 `npm run setup` crée ton fichier `.env.local` (secrets locaux, jamais commités). Pour récupérer les nouveautés de l'équipe : `git pull` puis `npm install`.
 
-### Comptes de démonstration (mot de passe : `ghadi2026`)
+### Données de démonstration (facultatif, pour une soutenance)
 
-| Rôle | E-mail | À tester |
-|---|---|---|
-| Expéditrice | `salma@ghadi.ma` | 3 envois en cours (en attente, acceptée, en route), codes de livraison, portefeuille |
-| Transporteur | `atlas@ghadi.ma` | demandes à accepter, statuts, validation par code, abonnement, publication |
-| Administrateur | `admin@ghadi.ma` | KPIs, suspension, validation transporteur (`atlasnord@ghadi.ma` en attente), recharge `CV-48213` à valider |
+Arrête le serveur, puis :
 
-Autres cas prévus : `rif@ghadi.ma` est vérifié **sans abonnement** (TS03).
+```powershell
+npm run db:demo
+```
 
-En développement, sans passerelle SMS/e-mail, **le code OTP s'affiche à l'écran** et le **lien de réinitialisation** du mot de passe aussi. Les e-mails et SMS sont journalisés dans la table `outbox` et dans la console.
+Au prochain `npm run dev`, la base est recréée avec 8 transporteurs vérifiés, des dizaines de trajets retour, des livraisons et des avis. Comptes (mot de passe `ghadi2026`) : `salma@ghadi.ma` (expéditrice), `atlas@ghadi.ma` (transporteur), `admin@ghadi.ma`.
 
-### Remettre la démo à zéro
+En développement, sans passerelle SMS/e-mail, **le code de vérification s'affiche à l'écran** et le **lien de réinitialisation** du mot de passe aussi (ils sont enregistrés dans la table `outbox`).
+
+### Tout effacer (base vide)
 
 Arrête le serveur, puis :
 
@@ -107,9 +109,13 @@ npm test
 
 | Mode | Fonctionnement |
 |---|---|
-| **Espèces à la livraison** | Statut « Non payé » → « Payé » à la livraison. La commission (15 %) est prélevée sur le **solde prépayé** du transporteur ; s'il est insuffisant, il ne peut pas accepter la mission. |
-| **Carte bancaire** | Stripe Checkout si `STRIPE_SECRET_KEY` est défini (webhook : `/api/payments/stripe`), sinon passerelle de démonstration `/paiement/sandbox`. Adaptateur **CMI** prêt dans `lib/payments/cmi.ts`. Les fonds partent en séquestre. |
-| **Portefeuille (wallet)** | Recharge par carte ou par code de référence (virement, Cash Plus/Wafacash, mobile money) validée par l'admin. Blocage à la réservation, libération au transporteur **uniquement après le bon code de livraison**. |
+| **Espèces à la livraison** | Statut « Non payé » → « Payé » à la livraison. La marge GhaDi (**20 %**) est prélevée sur le **solde prépayé** du transporteur ; s'il est insuffisant, il ne peut pas accepter la mission. |
+| **Virement / application bancaire** | Le client vire sur le **RIB de GhaDi** (agence, CIH Mobile, Attijari, Banque Populaire, Bank of Africa, Al Barid Bank, Orange Money, inwi money, Wafacash, Cash Plus…) avec la référence de sa réservation, puis envoie la capture du reçu. L'admin valide dans *Finances → Virements à vérifier* : l'argent est alors **bloqué jusqu'à la livraison**. |
+| **Portefeuille (wallet)** | Recharge par virement / application bancaire / agence avec code de référence, validée par l'admin. Blocage à la réservation. |
+
+**Versement au transporteur, automatique** : dès que le destinataire donne le bon code et que la livraison est validée, GhaDi garde sa marge de **20 %** et crée tout seul un ordre de virement du reste vers le **RIB du transporteur** (renseigné dans son profil), dans *Finances → Virements à faire aux transporteurs*. L'admin fait le virement depuis la banque puis clique « Marquer viré ». (Aucune banque marocaine ne permet à une application d'envoyer l'argent seule sans contrat d'API : cette dernière étape reste manuelle.)
+
+Coordonnées bancaires de GhaDi à renseigner dans `.env.local` : `GHADI_BANK_NAME`, `GHADI_ACCOUNT_NAME`, `GHADI_RIB`.
 
 Le portefeuille repose sur un **grand livre immuable** (`ledger_entries`, triggers SQL qui interdisent UPDATE/DELETE) ; les soldes sont toujours calculés.
 
@@ -119,22 +125,25 @@ Le fichier `.env.local` est déjà créé (avec un `SESSION_SECRET` aléatoire) 
 
 - `SESSION_SECRET` : **obligatoire en production**.
 - `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` : active le vrai « Continuer avec Google ». **Guide pas à pas : [`docs/GOOGLE_OAUTH.md`](docs/GOOGLE_OAUTH.md).** Sans eux, en dev, un écran de simulation est utilisé.
-- `STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` : paiements carte réels (mode test Stripe recommandé).
+- `GHADI_RIB`, `GHADI_BANK_NAME`, `GHADI_ACCOUNT_NAME` : compte bancaire qui reçoit les virements des clients.
+- `ADMIN_PASSWORD` : mot de passe du compte admin créé dans une base neuve.
 
 ## Photos et carte
 
 - **Photos réalistes** : 4 photos libres de droits (licence Unsplash, crédits sur `/aide#credits`), listées dans `lib/photos.ts`. Pour mettre les vôtres, déposez `public/images/hero.jpg`, `handover.jpg`, `carrier.jpg` : elles remplacent automatiquement celles d'Unsplash.
+- **Carte interactive (`/carte`)**, façon inDrive : chercher une adresse ou toucher la carte pour placer le départ (A) et l'arrivée (B), « Ma position », puis choisir un trajet et réserver (les adresses sont transmises au transporteur). Recherche d'adresses : OpenStreetMap / Nominatim (gratuit, 1 requête/s, limité au Maroc) via `lib/geo.ts`.
 - **Carte des trajets** : Leaflet + tuiles OpenStreetMap (gratuit, sans clé), sur l'accueil, les résultats et chaque trajet. Pour un trafic important ou une carte du Maroc avec ses frontières officielles, utilisez un fournisseur avec clé (Mapbox, vue « MA »), en changeant l'URL des tuiles dans `components/TripsMap.tsx`.
 - **Antivirus / proxy HTTPS** (Avast…) : `instrumentation-node.ts` fait confiance aux certificats du système, sinon les appels sortants (photos, Google, push) échouent avec « unable to verify the first certificate ».
 
 ## Structure
 
 ```
-app/            pages (accueil, trajets, auth, espace, admin, paiement) + API (Google, Stripe, uploads)
+app/            pages (accueil, carte, trajets, auth, espace, admin) + API (Google, géocodage, trajets, notifications, uploads)
 components/     UI (RoadScene, HeroSearch, CityPicker, …)
 lib/services/   règles métier testées (auth, trips, bookings, ledger, wallet, subscriptions, admin, notify)
 lib/db/         schéma SQL (MLD), seed, accès
-lib/payments/   Stripe, CMI, sandbox
+lib/bank.ts     RIB de GhaDi et moyens de virement acceptés
+lib/geo.ts      recherche d'adresses (OpenStreetMap)
 lib/i18n/       FR / AR
 public/         manifest, service worker, icônes générées depuis brand-assets
 tests/          TS01–TS09 + ledger
