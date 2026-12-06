@@ -215,6 +215,7 @@ export function HeaderClient({ user, notifications: initial }: { user: U | null;
           <motion.nav {...pop} className="liquid liquid-solid fixed inset-x-2 top-[4.75rem] z-40 rounded-[1.75rem] p-3 xl:hidden" aria-label={t.nav.menu}>
             <ul className="grid gap-1 text-lg font-bold" onClick={() => setOpen(null)}>
               <li><Link className="block rounded-2xl px-4 py-3 hover:bg-white/70" href="/trajets">{t.nav.search}</Link></li>
+              <li><Link className="block rounded-2xl px-4 py-3 hover:bg-white/70" href="/carte">{t.picker.nav}</Link></li>
               <li><Link className="block rounded-2xl px-4 py-3 hover:bg-white/70" href={user?.role === "CARRIER" ? "/espace/trajets" : "/inscription?role=CARRIER"}>{t.nav.publish}</Link></li>
               <li><Link className="block rounded-2xl px-4 py-3 hover:bg-white/70" href="/#comment">{t.nav.how}</Link></li>
               {!user && <li><Link className="block rounded-2xl px-4 py-3 hover:bg-white/70" href="/connexion">{t.nav.login}</Link></li>}

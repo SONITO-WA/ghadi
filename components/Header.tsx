@@ -24,6 +24,7 @@ export async function Header() {
         <Logo />
         <nav className="ms-4 hidden items-center gap-0.5 whitespace-nowrap text-[0.95rem] font-semibold xl:flex" aria-label="Navigation principale">
           <Link href="/trajets" className="rounded-full px-3.5 py-2 hover:bg-white/70">{t.nav.search}</Link>
+          <Link href="/carte" className="rounded-full px-3.5 py-2 hover:bg-white/70">{t.picker.nav}</Link>
           <Link href={user?.role === "CARRIER" ? "/espace/trajets" : "/inscription?role=CARRIER"} className="rounded-full px-3.5 py-2 hover:bg-white/70">{t.nav.publish}</Link>
           <Link href="/#comment" className="rounded-full px-3.5 py-2 hover:bg-white/70">{t.nav.how}</Link>
         </nav>

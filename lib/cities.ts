@@ -58,3 +58,17 @@ export function roadKm(a: string, b: string) {
 
 export const PARCEL_TYPES = ["DOCUMENTS", "SMALL", "MEDIUM", "LARGE", "FURNITURE", "FOOD", "FRAGILE"] as const;
 export type ParcelType = (typeof PARCEL_TYPES)[number];
+
+/** Ville desservie la plus proche d'un point (adresse choisie sur la carte), avec la distance en km. */
+export function nearestCity(lat: number, lng: number): { city: City; km: number } {
+  let best = CITIES[0];
+  let bestKm = Infinity;
+  for (const c of CITIES) {
+    const dLat = ((c.lat - lat) * Math.PI) / 180;
+    const dLng = ((c.lng - lng) * Math.PI) / 180;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos((lat * Math.PI) / 180) * Math.cos((c.lat * Math.PI) / 180) * Math.sin(dLng / 2) ** 2;
+    const km = 2 * 6371 * Math.asin(Math.sqrt(h));
+    if (km < bestKm) (best = c), (bestKm = km);
+  }
+  return { city: best, km: Math.round(bestKm) };
+}
