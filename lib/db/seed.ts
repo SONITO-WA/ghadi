@@ -6,7 +6,25 @@ import { COMMISSION_RATE, dh } from "@/lib/money";
 import { PLATFORM } from "@/lib/services/ledger";
 
 /**
- * Données de démonstration réalistes (Maroc).
+ * Base de départ (toujours) : formules d'abonnement + un compte administrateur.
+ * Mot de passe admin : variable ADMIN_PASSWORD, sinon « ghadi2026 » (à changer avant toute mise en ligne).
+ */
+export function seed(db: DB) {
+  tx(db, () => {
+    run(db, "INSERT OR IGNORE INTO plans (code, name, price, duration_days, max_active_trips) VALUES ('STARTER','Essentiel',?,30,5)", dh(99));
+    run(db, "INSERT OR IGNORE INTO plans (code, name, price, duration_days, max_active_trips) VALUES ('PRO','Pro Flotte',?,30,999)", dh(249));
+    run(
+      db,
+      "INSERT OR IGNORE INTO users (id, role, name, email, phone, password_hash, phone_verified, status, locale, created_at) VALUES (?, 'ADMIN', 'Équipe GhaDi', 'admin@ghadi.ma', NULL, ?, 1, 'ACTIVE', 'fr', ?)",
+      newId(),
+      bcrypt.hashSync(process.env.ADMIN_PASSWORD || DEMO_PASSWORD, 10),
+      new Date().toISOString(),
+    );
+  });
+}
+
+/**
+ * Données de démonstration réalistes (Maroc) — uniquement avec `npm run db:demo`.
  * Comptes de test (mot de passe commun : ghadi2026) :
  *   admin@ghadi.ma · salma@ghadi.ma (cliente) · atlas@ghadi.ma (transporteur, Agadir)
  */
@@ -100,7 +118,7 @@ const day = (offset: number, hour: number) => {
 const code6 = () => String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
 const ref = () => "GD-" + crypto.randomBytes(3).toString("hex").toUpperCase();
 
-export function seed(db: DB) {
+export function seedDemo(db: DB) {
   s = 20260707;
   const hash = bcrypt.hashSync(DEMO_PASSWORD, 8);
   const created = iso(day(-90, 9));
@@ -121,7 +139,6 @@ export function seed(db: DB) {
       return id;
     };
 
-    addUser("ADMIN", "admin@ghadi.ma", "Équipe GhaDi", "+212522000000", "casablanca");
 
     for (const c of CARRIERS) {
       const id = addUser("CARRIER", c.email, c.name, c.phone, c.city);
@@ -134,7 +151,7 @@ export function seed(db: DB) {
       const plan = VEHICLE_KG[c.vehicle] >= 3000 ? "PRO" : "STARTER";
       run(
         db,
-        "INSERT INTO subscriptions (id, user_id, plan_code, status, starts_at, ends_at, payment_method, created_at) VALUES (?,?,?, 'ACTIVE', ?,?, 'CARD', ?)",
+        "INSERT INTO subscriptions (id, user_id, plan_code, status, starts_at, ends_at, payment_method, created_at) VALUES (?,?,?, 'ACTIVE', ?,?, 'TRANSFER', ?)",
         sid, id, plan, iso(day(-10, 8)), iso(day(20, 8)), iso(day(-10, 8)),
       );
       const price = plan === "PRO" ? dh(249) : dh(99);
@@ -183,7 +200,7 @@ export function seed(db: DB) {
         const price = Math.max(dh(40), Math.round((ppk * kg) / 100) * 100);
         const commission = Math.round(price * COMMISSION_RATE);
         const clientId = pick(clientIds);
-        const method = pick(["CASH", "CASH", "WALLET", "CARD"]);
+        const method = pick(["CASH", "CASH", "WALLET", "TRANSFER"]);
         const bid = newId();
         const bAt = new Date(dep.getTime() - (1 + rnd() * 3) * 86400_000);
         const dAt = new Date(dep.getTime() + hours * 3600_000);
@@ -246,7 +263,7 @@ export function seed(db: DB) {
     const live: [string, string, string, string][] = [
       ["PENDING", "WALLET", "MEDIUM", "Carton de livres scolaires"],
       ["ACCEPTED", "CASH", "FRAGILE", "Service à thé en céramique de Safi"],
-      ["IN_TRANSIT", "CARD", "FOOD", "Bidons d'huile d'argan (5 L)"],
+      ["IN_TRANSIT", "TRANSFER", "FOOD", "Bidons d'huile d'argan (5 L)"],
     ];
     live.forEach(([status, method, type, desc], i) => {
       const t = atlasTrips[i % Math.max(1, atlasTrips.length)] ?? upcoming[i];
@@ -268,7 +285,10 @@ export function seed(db: DB) {
         run(db, "INSERT INTO ledger_entries (user_id, account, amount, kind, ref_type, ref_id, created_at) VALUES (?, 'AVAILABLE', ?, 'ESCROW_HOLD', 'booking', ?, ?)", salma, -price, bid, at);
         run(db, "INSERT INTO ledger_entries (user_id, account, amount, kind, ref_type, ref_id, created_at) VALUES (?, 'HELD', ?, 'ESCROW_HOLD', 'booking', ?, ?)", salma, price, bid, at);
       }
-      if (method === "CARD") run(db, "INSERT INTO ledger_entries (user_id, account, amount, kind, ref_type, ref_id, created_at) VALUES (?, 'HELD', ?, 'CARD_IN', 'booking', ?, ?)", salma, price, bid, at);
+      if (method === "TRANSFER") {
+        run(db, "INSERT INTO ledger_entries (user_id, account, amount, kind, ref_type, ref_id, created_at) VALUES (?, 'HELD', ?, 'TRANSFER_IN', 'booking', ?, ?)", salma, price, bid, at);
+        run(db, "INSERT INTO payments (id, user_id, purpose, ref_id, amount, reference, channel, status, created_at, submitted_at) VALUES (?,?, 'BOOKING', ?,?,?, 'MOBILE_BANKING', 'SUCCEEDED', ?, ?)", newId(), salma, bid, price, "GD-9XA26C", at, at);
+      }
     });
 
     // Recharge en attente pour le back-office
