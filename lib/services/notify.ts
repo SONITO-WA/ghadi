@@ -58,10 +58,8 @@ function schedulePush(db: DB, notificationId: string, userId: string, payload: {
 
 export function sendSms(db: DB, userId: string | null, phone: string, body: string) {
   run(db, "INSERT INTO outbox (user_id, channel, recipient, subject, body, created_at) VALUES (?,?,?,?,?,?)", userId, "SMS", phone, null, body, nowIso());
-  if (process.env.NODE_ENV !== "test") console.info(`[SMS → ${phone}] ${body}`);
 }
 
 export function sendEmail(db: DB, userId: string | null, email: string, subject: string, body: string) {
   run(db, "INSERT INTO outbox (user_id, channel, recipient, subject, body, created_at) VALUES (?,?,?,?,?,?)", userId, "EMAIL", email, subject, body, nowIso());
-  if (process.env.NODE_ENV !== "test") console.info(`[E-mail → ${email}] ${subject}\n${body}`);
 }
