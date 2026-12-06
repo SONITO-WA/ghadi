@@ -1,4 +1,5 @@
-import { Inbox, Phone } from "lucide-react";
+import { CalendarClock, Inbox, Phone, Wallet } from "lucide-react";
+import { SummaryCards } from "@/components/SummaryCards";
 import { requireUser } from "@/lib/session";
 import { getT, fmt } from "@/lib/i18n";
 import { formatDate, formatTime } from "@/lib/i18n/fmt";
@@ -21,14 +22,21 @@ export default async function Requests() {
   const list = carrierRequests(db, u.id);
   const prepaid = balance(db, u.id);
   const open = list.filter((b) => ["PENDING", "ACCEPTED", "PICKED_UP", "IN_TRANSIT"].includes(b.status));
+  const nextDep = [...open].sort((a, b) => a.depart_at.localeCompare(b.depart_at))[0];
   const closed = list.filter((b) => !open.includes(b)).slice(0, 15);
 
   return (
     <div className="grid gap-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h1 className="text-3xl font-extrabold">{t.carrier.requestsTitle}</h1>
-        <p className="chip bg-white border border-line">{t.wallet.available} <span className="num text-royal">{formatMAD(prepaid, locale)}</span></p>
       </div>
+      <SummaryCards
+        items={[
+          { label: t.space.pendingReq, value: list.filter((b) => b.status === "PENDING").length, Icon: Inbox, tone: "orange" },
+          { label: t.wallet.available, value: formatMAD(prepaid, locale), Icon: Wallet, tone: "ok" },
+          { label: t.space.nextDeparture, value: nextDep ? `${formatDate(nextDep.depart_at, locale)} ${formatTime(nextDep.depart_at, locale)}` : t.space.none, Icon: CalendarClock },
+        ]}
+      />
 
       {open.length === 0 && (
         <div className="grid place-items-center rounded-[1.75rem] border border-dashed border-sand-300 bg-white px-6 py-16 text-center">
@@ -51,7 +59,7 @@ export default async function Requests() {
               <StatusBadge status={b.status} t={t} />
             </div>
             <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-4">
-              <div><dt className="text-ink-soft">{t.shipment.parcel}</dt><dd className="font-bold">{t.types[b.parcel_type as "SMALL"]} · <span className="num">{b.weight_kg} kg</span></dd>{b.description && <dd className="text-ink-soft">{b.description}</dd>}</div>
+              <div><dt className="text-ink-soft">{t.shipment.parcel}</dt><dd className="font-bold">{t.types[b.parcel_type as "SMALL"]} · <span className="num">{b.weight_kg} kg</span></dd>{b.description && <dd className="text-ink-soft">{b.description}</dd>}{b.pickup_address && <dd className="text-ink-soft"><b className="text-ink">A</b> {b.pickup_address}</dd>}{b.dropoff_address && <dd className="text-ink-soft"><b className="text-orange-700">B</b> {b.dropoff_address}</dd>}</div>
               <div><dt className="text-ink-soft">{t.shipment.recipient}</dt>
                 {b.status === "PENDING" ? <dd className="font-bold">{b.recipient_name}</dd> : (
                   <dd className="font-bold">{b.recipient_name} <a className="inline-flex items-center gap-1 text-royal num" dir="ltr" href={`tel:${b.recipient_phone}`}><Phone className="size-3.5" aria-hidden />{b.recipient_phone}</a></dd>

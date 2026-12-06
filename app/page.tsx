@@ -89,6 +89,18 @@ export default async function Home() {
     <>
       <HeroSearch visual={visual} badges={badges} />
 
+      {routes.length === 0 ? (
+        <section className="container-g py-14" aria-labelledby="empty">
+          <div className="liquid flex flex-col items-start gap-4 rounded-[2rem] p-7 sm:flex-row sm:items-center sm:justify-between sm:p-10">
+            <div className="max-w-xl">
+              <h2 id="empty" className="text-2xl font-extrabold sm:text-3xl">{t.hero.emptyTitle}</h2>
+              <p className="mt-2 text-ink-soft">{t.hero.emptyLead}</p>
+            </div>
+            <Link href="/inscription?role=CARRIER" className="btn btn-primary h-14 px-7">{t.hero.emptyCta}</Link>
+          </div>
+        </section>
+      ) : (
+        <>
       {/* Trajets du moment */}
       <section className="container-g py-12" aria-labelledby="popular">
         <h2 id="popular" className="text-2xl font-extrabold sm:text-3xl">{t.hero.popular}</h2>
@@ -130,8 +142,8 @@ export default async function Home() {
         </div>
       </section>
 
-      {/* Chiffres réels de la plateforme */}
-      <section className="container-g pb-4" aria-label="GhaDi en chiffres">
+      {/* Chiffres réels de la plateforme (affichés seulement quand il y a de l'activité) */}
+      {s.deliveries > 0 && <section className="container-g pb-4" aria-label="GhaDi en chiffres">
         <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-[1.5rem] border border-line bg-line sm:grid-cols-4">
           {[
             [s.carriers, t.stats.carriers],
@@ -145,7 +157,10 @@ export default async function Home() {
             </div>
           ))}
         </dl>
-      </section>
+      </section>}
+
+        </>
+      )}
 
       {/* Comment ça marche : vraie séquence en 3 étapes */}
       <section id="comment" className="container-g scroll-mt-24 py-20" aria-labelledby="how">

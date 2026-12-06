@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { PackageOpen } from "lucide-react";
+import { Landmark, PackageOpen, Truck, Wallet } from "lucide-react";
+import { SummaryCards } from "@/components/SummaryCards";
+import { balance } from "@/lib/services/ledger";
 import { requireUser } from "@/lib/session";
 import { getT } from "@/lib/i18n";
 import { formatDate } from "@/lib/i18n/fmt";
@@ -48,6 +50,13 @@ export default async function Shipments() {
         <h1 className="text-3xl font-extrabold">{t.space.shipments}</h1>
         <Link href="/trajets" className="btn btn-primary btn-sm">{t.space.newShipment}</Link>
       </div>
+      <SummaryCards
+        items={[
+          { label: t.space.inProgress, value: active.length, Icon: Truck },
+          { label: t.space.toPay, value: all.filter((b) => b.payment_status === "AWAITING" && !["CANCELLED", "REFUSED"].includes(b.status)).length, Icon: Landmark, tone: "orange" },
+          { label: t.wallet.available, value: formatMAD(balance(getDb(), u.id), locale), Icon: Wallet, tone: "ok" },
+        ]}
+      />
       {active.length > 0 && (
         <section aria-labelledby="active">
           <h2 id="active" className="text-lg font-extrabold">{t.space.active}</h2>

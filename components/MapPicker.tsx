@@ -208,7 +208,8 @@ export function MapPicker({ routes }: { routes: Route[] }) {
     if (pickup && dropoff) {
       L.polyline(arc([pickup.lat, pickup.lng], [dropoff.lat, dropoff.lng]), { color: "#F47B20", weight: 4, dashArray: "8 10", lineCap: "round" }).addTo(g);
       const wide = (el.current?.clientWidth ?? 0) >= 640;
-      m.flyToBounds(L.latLngBounds([[pickup.lat, pickup.lng], [dropoff.lat, dropoff.lng]]), {
+      const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      m[still ? "fitBounds" : "flyToBounds"](L.latLngBounds([[pickup.lat, pickup.lng], [dropoff.lat, dropoff.lng]]), {
         paddingTopLeft: wide ? [440, 60] : [40, 60],
         paddingBottomRight: wide ? [60, 60] : [40, Math.round((el.current?.clientHeight ?? 600) * 0.6)],
         maxZoom: 11,
@@ -216,7 +217,8 @@ export function MapPicker({ routes }: { routes: Route[] }) {
       });
     } else if (pickup || dropoff) {
       const p = (pickup ?? dropoff)!;
-      m.flyTo([p.lat, p.lng], Math.max(m.getZoom(), 12), { duration: 0.8 });
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) m.setView([p.lat, p.lng], Math.max(m.getZoom(), 12));
+      else m.flyTo([p.lat, p.lng], Math.max(m.getZoom(), 12), { duration: 0.8 });
     }
   }, [ready, pickup, dropoff]);
 

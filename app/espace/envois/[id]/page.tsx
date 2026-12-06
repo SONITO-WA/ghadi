@@ -56,7 +56,7 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
         <StatusBadge status={b.status} t={t} />
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
+      <div className="grid gap-6 xl:grid-cols-[1fr_22rem]">
         <div className="grid gap-6">
           {/* Suivi */}
           <section className="rounded-[1.5rem] border border-line bg-white p-6" aria-labelledby="tl">
@@ -102,6 +102,12 @@ export default async function ShipmentPage({ params, searchParams }: { params: P
               <h3 className="text-sm font-bold text-ink-soft">{t.shipment.recipient}</h3>
               <p className="font-bold">{b.recipient_name}</p>
               <p className="text-ink-soft num" dir="ltr">{b.recipient_phone}</p>
+              {(b.pickup_address || b.dropoff_address) && (
+                <p className="mt-2 text-sm text-ink-soft">
+                  {b.pickup_address && <span className="block"><b className="text-ink">A</b> {b.pickup_address}</span>}
+                  {b.dropoff_address && <span className="block"><b className="text-orange-700">B</b> {b.dropoff_address}</span>}
+                </p>
+              )}
             </div>
             <div>
               <h3 className="text-sm font-bold text-ink-soft">{t.shipment.carrier}</h3>

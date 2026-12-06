@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowLeftRight, CalendarDays, Package, Search } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeftRight, CalendarDays, Map as MapIcon, Package, Search } from "lucide-react";
 import { motion } from "motion/react";
 import { CityPicker } from "./CityPicker";
 import { RoadScene } from "./RoadScene";
@@ -97,6 +98,13 @@ export function HeroSearch({ initial, visual, badges }: { initial?: { from?: str
             {t.hero.cta}
           </button>
         </motion.form>
+        <p className="mt-3 flex flex-wrap items-center gap-2 ps-2 text-sm text-ink-soft">
+          {t.hero.orMap}
+          <Link href="/carte" className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white/80 px-3 font-bold text-royal shadow-sm hover:bg-white">
+            <MapIcon className="size-4" aria-hidden />
+            {t.hero.mapCta}
+          </Link>
+        </p>
         </div>
       </div>
 
