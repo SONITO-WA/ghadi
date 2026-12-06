@@ -1,0 +1,22 @@
+node_modules/
+.next/
+data/*.db
+data/*.db-*
+data/uploads/
+.env
+.env.local
+*.tsbuildinfo
+next-env.d.ts
+.claude/vendor/
+data/vapid.json
+.claude/settings.local.json
+.env*.local
+!.env.example
+
+# Hors code de l'application (restent en local, pas sur GitHub)
+.claude/
+CLAUDE.md
+AGENTS.md
+design-system/
+docs/*.pdf
+docs/*.docx
