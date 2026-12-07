@@ -34,6 +34,8 @@ Ouvre http://localhost:3000. Au premier démarrage, la base `data/ghadi.db` est 
 
 **Tester l'application** : suivre la séquence du testeur dans [`docs/PLAN_DE_TEST.md`](docs/PLAN_DE_TEST.md).
 
+**Équipe** : règles de travail (branches, commits, secrets) dans [`docs/GUIDE_EQUIPE.md`](docs/GUIDE_EQUIPE.md). **Professeur** : dossier de livraison dans [`docs/LIVRAISON.md`](docs/LIVRAISON.md).
+
 `npm run setup` crée ton fichier `.env.local` (secrets locaux, jamais commités). Pour récupérer les nouveautés de l'équipe : `git pull` puis `npm install`.
 
 ### Données de démonstration (facultatif, pour une soutenance)

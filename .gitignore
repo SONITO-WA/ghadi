@@ -20,3 +20,6 @@ AGENTS.md
 design-system/
 docs/*.pdf
 docs/*.docx
+
+# Archives de livraison générées localement
+livraison/
