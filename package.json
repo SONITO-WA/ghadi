@@ -12,7 +12,8 @@
     "icons": "node scripts/make-icons.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "db:demo": "node scripts/demo-data.mjs"
+    "db:demo": "node scripts/demo-data.mjs",
+    "tunnel": "node scripts/tunnel.mjs"
   },
   "engines": {
     "node": ">=22.13"
